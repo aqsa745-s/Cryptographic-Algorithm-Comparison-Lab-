@@ -1,13 +1,14 @@
 # Cryptographic Algorithm Analysis and Comparison Lab
 
 
-A reproducible educational application comparing:
+A reproducible educational Flask web application deployed on Vercel, comparing:
 - **DES-CBC** — historical/classroom comparison only; obsolete and insecure.
 - **AES-256-GCM** — authenticated encryption (AEAD).
 - **ChaCha20-Poly1305** — authenticated stream-cipher-based construction (AEAD).
 
 ## Features
-- Streamlit interface for dataset selection or file upload.
+- Flask web interface with a responsive browser UI, built-in sample selection and file upload.
+- Chart.js visualizations in the browser and JSON API endpoints for benchmark, frequency and avalanche experiments.
 - Reproducible text and binary inputs: empty, 1 KB, 10 KB and 100 KB.
 - Repeated encryption/decryption trials using the same input bytes for each algorithm.
 - Exact decryption correctness check.
@@ -37,11 +38,15 @@ venv\Scripts\activate.bat
 python -m pip install -r requirements.txt
 ```
 
-## Run the application
+## Run the application locally
+The deployed application uses Flask. From the project root, install the dependencies and start the Flask development server:
+
 ```powershell
-streamlit run src/app.py
+python -m pip install -r requirements.txt
+python -m flask --app src.app run
 ```
-A local browser tab should open. Choose the built-in dataset, select the same files and algorithms, choose at least 10 trials, and click **Run experiments**.
+
+Open the local URL shown in the terminal. In the browser, choose built-in sample files or upload an authorized file, select algorithms and trials, then run the experiment. The Vercel deployment serves the same browser interface through the Flask application in `src/app.py`.
 
 ## Run automated tests
 ```powershell
@@ -62,7 +67,7 @@ Cryptographic_Algorithm_Comparison_Lab_Final/
 │   └── test_plan_and_evidence.md
 ├── results/                  # supplied CSVs, graphs, and report
 ├── src/
-│   ├── app.py                # Streamlit user interface
+│   ├── app.py                # Flask web interface and JSON API
 │   └── crypto_lab.py         # cipher and experiment logic
 ├── tests/
 │   └── test_crypto_lab.py
