@@ -12,7 +12,7 @@ from flask import Flask, Response, jsonify, request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crypto_lab import (  # noqa: E402
     ALGORITHMS, PARAMETERS, avalanche_demo, benchmark, bit_frequency,
-    byte_frequency, environment_info, summarize_results,
+    byte_frequency, environment_info, summarize_results, encrypt_decrypt,
 )
 
 app = Flask(__name__)
@@ -321,7 +321,18 @@ ol li{margin:6px 0}
 <section class="tab" id="tab-workflow">
   <div class="panel">
     <h2>Interactive Cryptography Workflow</h2>
-    <p class="small">Enter your own message. The actual Flask backend encrypts it, decrypts it, and verifies the recovered value.</p>
+    <p class="small">Run a complete, real encryption cycle. Follow each stage below; the results appear only after the backend completes encryption, decryption and verification.</p>
+    <div class="flow" aria-label="Encryption workflow">
+      <div class="flow-step"><span class="flow-num">STEP 1</span><b>Plaintext input</b><p>Enter the message you want to protect.</p></div>
+      <div class="flow-arrow" aria-hidden="true">↓</div>
+      <div class="flow-step"><span class="flow-num">STEP 2</span><b>Algorithm selection</b><p>Choose DES-CBC, AES-256-GCM or ChaCha20-Poly1305.</p></div>
+      <div class="flow-arrow" aria-hidden="true">↓</div>
+      <div class="flow-step"><span class="flow-num">STEP 3</span><b>Encryption</b><p>The server generates a fresh key and IV/nonce, then creates ciphertext.</p></div>
+      <div class="flow-arrow" aria-hidden="true">↓</div>
+      <div class="flow-step"><span class="flow-num">STEP 4</span><b>Decryption</b><p>The server decrypts the ciphertext; AEAD algorithms also verify the authentication tag.</p></div>
+      <div class="flow-arrow" aria-hidden="true">↓</div>
+      <div class="flow-step"><span class="flow-num">STEP 5</span><b>Verification</b><p>The recovered message is compared with the original plaintext.</p></div>
+    </div>
     <div class="row">
       <div><label for="wfAlg">Select algorithm</label><select id="wfAlg"><option>DES-CBC (educational)</option><option>AES-256-GCM</option><option>ChaCha20-Poly1305</option></select></div>
       <div><label for="wfMessage">Enter plaintext message</label><textarea id="wfMessage" rows="4" maxlength="4096">Hello! This is my cryptography experiment.</textarea></div>
@@ -498,9 +509,16 @@ $("wfRun").addEventListener("click", async () => {
       ["Encryption time (ms)",d.encryption_ms],["Decryption time (ms)",d.decryption_ms],
       ["Encrypted package size (bytes)",d.package_bytes]
     ];
-    $("wfOutput").innerHTML = `<div class="banner ${d.verified ? "ok":"bad"}">${d.verified ? "SUCCESS — decrypted text exactly matches your input.":"Verification failed."}</div>
+    $("wfOutput").innerHTML = `
+      <div class="banner ${d.verified ? "ok":"bad"}">${d.verified ? "STEP 5 — VERIFIED: decrypted text exactly matches your original input.":"STEP 5 — VERIFICATION FAILED: recovered text does not match."}</div>
+      <div class="flow">
+        <div class="flow-step"><span class="flow-num">STEP 3</span><b>Encryption output</b><p><strong>Algorithm:</strong> ${esc(d.algorithm)}</p><p><strong>Plaintext (hex):</strong> <code style="overflow-wrap:anywhere">${esc(d.plaintext_hex)}</code></p><p><strong>Ciphertext (hex):</strong> <code style="overflow-wrap:anywhere">${esc(d.ciphertext_hex)}</code></p><p><strong>IV / nonce:</strong> <code style="overflow-wrap:anywhere">${esc(d.iv_or_nonce_hex)}</code></p><p><strong>Authentication tag:</strong> <code style="overflow-wrap:anywhere">${esc(d.tag_hex || "Not used by DES-CBC")}</code></p></div>
+        <div class="flow-arrow" aria-hidden="true">↓</div>
+        <div class="flow-step"><span class="flow-num">STEP 4</span><b>Decryption output</b><p><strong>Recovered plaintext:</strong> ${esc(d.recovered)}</p><p><strong>Decryption time:</strong> ${esc(d.decryption_ms)} ms</p></div>
+        <div class="flow-arrow" aria-hidden="true">↓</div>
+        <div class="flow-step"><span class="flow-num">STEP 5</span><b>Verification result</b><p>${d.verified ? "Exact match — original and recovered messages are identical." : "Mismatch — do not treat this run as successful."}</p><p><strong>Encryption time:</strong> ${esc(d.encryption_ms)} ms · <strong>Package size:</strong> ${esc(d.package_bytes)} bytes</p></div>
+      </div>
       <p class="small">${esc(d.key_note)} ${esc(d.mode_note)}</p>
-      <div class="scroll"><table><tbody>${rows.map(r=>"<tr><th>"+esc(r[0])+"</th><td style='white-space:normal;overflow-wrap:anywhere'>"+esc(r[1])+"</td></tr>").join("")}</tbody></table></div>
       <p class="small">The secret key is generated and used by the backend but is intentionally not displayed.</p>`;
     setStatus($("wfStatus"), "Completed. Outputs above are from the actual cryptographic functions.");
   } catch(e) { setStatus($("wfStatus"), e.message, true); }
