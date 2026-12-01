@@ -130,7 +130,7 @@ def api_statistics_comparison():
         source_type = "file"
     else:
         body = request.get_json(silent=True) or {}
-        message = body.get("message", "")
+        message = request.form.get("message", body.get("message", ""))
         if not isinstance(message, str) or not message:
             return jsonify(error="Enter text or choose a file first."), 400
         data = message.encode("utf-8")
@@ -661,7 +661,8 @@ $("statsRun").addEventListener("click", async () => {
       "Encryption ms":r.encryption_ms.toFixed(4), "Decryption ms":r.decryption_ms.toFixed(4),
       "Recovered correctly":r.verified ? "Yes" : "No"
     }));
-    let html = `<div class="banner ok">Same input: ${esc(d.source_name)} (${esc(d.source_type)}), ${d.input_bytes.toLocaleString()} bytes. Each algorithm successfully encrypted and decrypted this input; check each verification result below.</div>`;
+    const allVerified = d.results.every(r => r.verified);
+    let html = `<div class="banner ${allVerified ? "ok" : "bad"}">Same input: ${esc(d.source_name)} (${esc(d.source_type)}), ${d.input_bytes.toLocaleString()} bytes. ${allVerified ? "All three algorithms recovered the original input correctly." : "At least one algorithm did not recover the original input correctly."}</div>`;
     html += `<h2 style="font-size:18px">Original input statistics</h2><div class="metrics"><div><b>${d.input_bytes.toLocaleString()}</b>Input bytes</div><div><b>${d.original_ones.toFixed(4)}</b>Original bit ones</div><div><b>${d.original_zeros.toFixed(4)}</b>Original bit zeros</div></div>`;
     html += `<h2 style="font-size:18px">All algorithms — same-input comparison</h2><div class="scroll">${tableHTML(rows)}</div>`;
     d.results.forEach(r => {
