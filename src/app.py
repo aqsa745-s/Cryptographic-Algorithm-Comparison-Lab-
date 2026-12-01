@@ -120,6 +120,48 @@ def api_frequency():
     )
 
 
+@app.post("/api/statistics-comparison")
+def api_statistics_comparison():
+    """Encrypt/decrypt one identical text or file input with every algorithm and compare byte statistics."""
+    upload = request.files.get("file")
+    if upload and upload.filename:
+        data = upload.read()
+        source_name = upload.filename
+        source_type = "file"
+    else:
+        body = request.get_json(silent=True) or {}
+        message = body.get("message", "")
+        if not isinstance(message, str) or not message:
+            return jsonify(error="Enter text or choose a file first."), 400
+        data = message.encode("utf-8")
+        source_name = "Entered text"
+        source_type = "text"
+    if not data:
+        return jsonify(error="The selected input is empty."), 400
+    if len(data) > 1024 * 1024:
+        return jsonify(error="Use an input of 1 MB or less for statistical comparison."), 400
+    original_bits = bit_frequency(data)
+    original_table = byte_frequency(data).sort_values("count", ascending=False).head(10)
+    results = []
+    for algorithm in ALGORITHMS:
+        package, recovered, enc_setup, enc_ms, dec_setup, dec_ms, ciphertext = encrypt_decrypt(algorithm, data)
+        freq = bit_frequency(ciphertext)
+        table = byte_frequency(ciphertext).sort_values("count", ascending=False).head(10)
+        if algorithm == "DES-CBC (educational)":
+            overhead = 8
+        else:
+            overhead = 28
+        results.append({
+            "algorithm": algorithm, "ciphertext_bytes": len(ciphertext),
+            "package_bytes": len(package), "ones_fraction": freq["ones_fraction"],
+            "zeros_fraction": freq["zeros_fraction"], "top_bytes": df_to_records(table),
+            "verified": recovered == data, "encryption_ms": enc_ms, "decryption_ms": dec_ms,
+            "overhead_bytes": overhead,
+        })
+    return jsonify(source_type=source_type, source_name=source_name, input_bytes=len(data),
+        original_ones=original_bits["ones_fraction"], original_zeros=original_bits["zeros_fraction"],
+        original_top_bytes=df_to_records(original_table), results=results)
+
 @app.post("/api/avalanche")
 def api_avalanche():
     body = request.get_json(silent=True) or {}
@@ -285,22 +327,24 @@ ol li{margin:6px 0}
 
 <section class="tab" id="tab-stats">
   <div class="panel">
-    <h2>Bit and byte frequency</h2>
-    <p class="small">Descriptive observations only, not cryptanalysis or proof of security.</p>
-    <input type="file" id="freqFile">
-    <p><button class="primary" id="freqBtn">Analyse file</button></p>
-    <div class="status" id="freqStatus" role="status"></div>
-    <div id="freqResult"></div>
+    <h2>Same-input statistical comparison</h2>
+    <p class="small">Enter text or upload one file. The backend encrypts and decrypts that exact same input with DES-CBC, AES-256-GCM and ChaCha20-Poly1305, verifies recovery, then compares original and ciphertext bit/byte frequencies.</p>
+    <div class="row">
+      <div><label for="statsText">Enter text</label><textarea id="statsText" rows="4" placeholder="Type a message to compare all three algorithms...">Cryptography lab example</textarea></div>
+      <div><label for="statsFile">Or upload a file (maximum 1 MB)</label><input type="file" id="statsFile"><p class="small">If a file is selected, it will be used instead of the text box.</p></div>
+    </div>
+    <p><button class="primary" id="statsRun">Compare all three algorithms</button></p>
+    <div class="status" id="statsStatus" role="status"></div>
+    <div id="statsResult"></div>
   </div>
   <div class="panel">
     <h2>One-bit-flip avalanche observation</h2>
-    <label for="avAlg">Algorithm</label>
-    <select id="avAlg"></select>
+    <p class="small">This is a separate controlled experiment: one input bit is changed and the resulting ciphertexts are compared.</p>
+    <label for="avAlg">Algorithm</label><select id="avAlg"></select>
     <label for="avMsg" style="display:block;margin-top:12px">Short sample message</label>
     <textarea id="avMsg" rows="2">Cryptography lab example</textarea>
     <p><button class="primary" id="avBtn">Run avalanche observation</button></p>
-    <div class="status" id="avStatus" role="status"></div>
-    <div id="avResult"></div>
+    <div class="status" id="avStatus" role="status"></div><div id="avResult"></div>
     <p class="small">One controlled observation with fixed lab-only parameters. It is not a security certificate.</p>
   </div>
 </section>
@@ -598,25 +642,35 @@ $("wfRun").addEventListener("click", async () => {
   finally { btn.disabled = false; }
 });
 
-$("freqBtn").addEventListener("click", async () => {
-  const f = $("freqFile").files[0];
-  if (!f) { setStatus($("freqStatus"), "Choose a file first.", true); return; }
-  const fd = new FormData(); fd.append("file", f);
-  setStatus($("freqStatus"), "Analysing...");
+$("statsRun").addEventListener("click", async () => {
+  const file = $("statsFile").files[0];
+  const message = $("statsText").value;
+  if (!file && !message) { setStatus($("statsStatus"), "Enter text or choose a file first.", true); return; }
+  const form = new FormData();
+  if (file) form.append("file", file);
+  else form.append("message", message);
+  setStatus($("statsStatus"), "Encrypting, decrypting and analysing the same input with all three algorithms...");
+  $("statsRun").disabled = true;
   try {
-    const res = await fetch("/api/frequency", {method:"POST", body: fd});
+    const res = await fetch("/api/statistics-comparison", {method:"POST", body:form});
     const d = await res.json();
-    if (!res.ok) throw new Error(d.error || "Analysis failed.");
-    $("freqResult").innerHTML = `<div class="metrics">
-      <div><b>${d.bytes.toLocaleString()}</b>Bytes</div>
-      <div><b>${d.ones_fraction.toFixed(4)}</b>Bit ones</div>
-      <div><b>${d.zeros_fraction.toFixed(4)}</b>Bit zeros</div></div>
-      <h2 style="font-size:18px">16 most frequent byte values</h2>
-      <div class="scroll">${tableHTML(d.top_bytes)}</div>
-      <p style="margin-top:12px"><button class="secondary" id="dlFreq">Download byte_frequency.csv</button></p>`;
-    $("dlFreq").onclick = () => download("byte_frequency.csv", d.all_bytes);
-    setStatus($("freqStatus"), "");
-  } catch (e) { setStatus($("freqStatus"), e.message, true); }
+    if (!res.ok) throw new Error(d.error || "Comparison failed.");
+    const rows = d.results.map(r => ({
+      Algorithm:r.algorithm, "Ciphertext bytes":r.ciphertext_bytes, "Full package bytes":r.package_bytes,
+      "Bit ones":r.ones_fraction.toFixed(4), "Bit zeros":r.zeros_fraction.toFixed(4),
+      "Encryption ms":r.encryption_ms.toFixed(4), "Decryption ms":r.decryption_ms.toFixed(4),
+      "Recovered correctly":r.verified ? "Yes" : "No"
+    }));
+    let html = `<div class="banner ok">Same input: ${esc(d.source_name)} (${esc(d.source_type)}), ${d.input_bytes.toLocaleString()} bytes. Each algorithm successfully encrypted and decrypted this input; check each verification result below.</div>`;
+    html += `<h2 style="font-size:18px">Original input statistics</h2><div class="metrics"><div><b>${d.input_bytes.toLocaleString()}</b>Input bytes</div><div><b>${d.original_ones.toFixed(4)}</b>Original bit ones</div><div><b>${d.original_zeros.toFixed(4)}</b>Original bit zeros</div></div>`;
+    html += `<h2 style="font-size:18px">All algorithms — same-input comparison</h2><div class="scroll">${tableHTML(rows)}</div>`;
+    d.results.forEach(r => {
+      html += `<div class="panel"><h2>${esc(r.algorithm)} — encrypted output statistics</h2><div class="metrics"><div><b>${r.ciphertext_bytes.toLocaleString()}</b>Ciphertext bytes</div><div><b>${r.ones_fraction.toFixed(4)}</b>Bit ones</div><div><b>${r.zeros_fraction.toFixed(4)}</b>Bit zeros</div><div><b>${r.verified ? "PASS" : "FAIL"}</b>Decryption verification</div></div><p class="small">Top 10 byte values in this algorithm’s ciphertext:</p><div class="scroll">${tableHTML(r.top_bytes)}</div></div>`;
+    });
+    $("statsResult").innerHTML = html;
+    setStatus($("statsStatus"), "Comparison completed. All three algorithms were run against the same input.");
+  } catch (e) { setStatus($("statsStatus"), e.message, true); }
+  finally { $("statsRun").disabled = false; }
 });
 
 $("avBtn").addEventListener("click", async () => {
