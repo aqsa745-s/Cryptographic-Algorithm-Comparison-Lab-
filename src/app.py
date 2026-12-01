@@ -254,7 +254,7 @@ ol li{margin:6px 0}
   <button role="tab" aria-selected="true" data-tab="bench">Benchmark</button>
   <button role="tab" aria-selected="false" data-tab="stats">Statistical observations</button>
   <button role="tab" aria-selected="false" data-tab="params">Parameters and environment</button>
-  <button role="tab" aria-selected="false" data-tab="workflow">Interactive Workflow</button>
+  <button role="tab" aria-selected="false" data-tab="workflow">Project Workflow</button>
   <button role="tab" aria-selected="false" data-tab="help">How to use</button>
 </nav>
 
@@ -320,8 +320,15 @@ ol li{margin:6px 0}
 
 <section class="tab" id="tab-workflow">
   <div class="panel">
-    <h2>Interactive Cryptography Workflow</h2>
-    <p class="small">Run a complete, real encryption cycle. Follow each stage below; the results appear only after the backend completes encryption, decryption and verification.</p>
+    <h2>What This Project Does</h2>
+    <p>This project is an interactive cryptography comparison lab. It lets you test three encryption algorithms on the same message or file, observe how encryption and decryption work, and compare performance and selected statistical properties.</p>
+    <div class="flow-grid">
+      <div class="flow-branch"><b>1. Encrypt and decrypt</b><p>Enter a message, choose an algorithm, run encryption, decrypt the result and check whether the original message is recovered exactly.</p><small>Hands-on demonstration below</small></div>
+      <div class="flow-branch"><b>2. Compare performance</b><p>Run repeated trials on the same input. The app measures setup, encryption and decryption time, then summarizes the results and provides charts and CSV files.</p><small>Use the Benchmark tab</small></div>
+      <div class="flow-branch"><b>3. Explore output patterns</b><p>Inspect bit/byte frequencies and the effect of changing one input bit. These are classroom observations, not proof of security.</p><small>Use Statistical Observations</small></div>
+    </div>
+    <h2 style="margin-top:24px">How to Perform the Main Workflow</h2>
+    <p class="small">Use the live controls below. The browser sends your message to the Python backend; the backend performs the real cryptographic operations and returns the result for display.</p>
     <div class="flow" aria-label="Encryption workflow">
       <div class="flow-step"><span class="flow-num">STEP 1</span><b>Plaintext input</b><p>Enter the message you want to protect.</p></div>
       <div class="flow-arrow" aria-hidden="true">↓</div>
