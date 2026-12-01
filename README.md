@@ -1,64 +1,32 @@
 # Cryptographic Algorithm Analysis and Comparison Lab
 
-A reproducible educational **Flask web application** comparing three symmetric encryption constructions:
 
+A reproducible educational Flask web application deployed on Vercel, comparing:
 - **DES-CBC** — historical/classroom comparison only; obsolete and insecure.
 - **AES-256-GCM** — authenticated encryption (AEAD).
-- **ChaCha20-Poly1305** — authenticated encryption (AEAD).
+- **ChaCha20-Poly1305** — authenticated stream-cipher-based construction (AEAD).
 
-## What the artifact does
-
-- Interactive browser interface served by Flask.
-- Real backend encryption, decryption and exact plaintext verification.
-- Repeated benchmark trials on the same input data for selected algorithms.
-- Separate setup and cipher-operation timing.
+## Features
+- Flask web interface with a responsive browser UI, built-in sample selection and file upload.
+- Chart.js visualizations in the browser and JSON API endpoints for benchmark, frequency and avalanche experiments.
+- Reproducible text and binary inputs: empty, 1 KB, 10 KB and 100 KB.
+- Repeated encryption/decryption trials using the same input bytes for each algorithm.
+- Exact decryption correctness check.
+- Input, ciphertext and stored-package sizes.
+- Separate setup and cipher-operation timing; setup is excluded from operation columns.
 - Median, minimum, maximum and range summaries.
-- Chart.js performance visualizations and raw/summary CSV downloads.
+- Raw and summary CSV export, saved under `results/`.
+- Labeled median-time plots.
 - Bit-frequency and byte-frequency observations.
-- One-bit-flip avalanche observation using Hamming distance.
-- Algorithm parameter and server environment information.
-- Automated unit and API tests.
-
-## Backend architecture and complete workflow
-
-The browser sends requests to Flask routes in `src/app.py`. The cryptographic engine in `src/crypto_lab.py` performs the actual operations using PyCryptodome. Pandas structures the experiment data and the browser displays returned results using Chart.js.
-
-For the complete route-by-route workflow, request/response details, formulas, and local run instructions, see [docs/backend_workflow.md](docs/backend_workflow.md) and [docs/architecture.md](docs/architecture.md).
-
-### Interactive Workflow tab
-
-1. Enter plaintext and select an algorithm.
-2. Browser sends a POST request to `/api/workflow-demo`.
-3. Flask validates the request.
-4. Backend generates a fresh random key and IV/nonce.
-5. Backend encrypts and decrypts using the selected algorithm.
-6. AEAD algorithms verify their authentication tag.
-7. Backend compares recovered plaintext with the original.
-8. Browser displays ciphertext, IV/nonce, tag (if applicable), recovered plaintext, timings, package size and verification status.
-
-The secret key remains on the backend and is not sent to the browser.
-
-## Algorithms and security properties
-
-| Algorithm | Construction | Key | IV / nonce | Authentication |
-|---|---|---:|---:|---|
-| DES-CBC (educational) | CBC block mode | 56 effective bits | 8-byte IV | No |
-| AES-256-GCM | AES counter mode + GHASH | 256 bits | 12-byte nonce | Yes, 16-byte tag |
-| ChaCha20-Poly1305 | ChaCha20 + Poly1305 | 256 bits | 12-byte nonce | Yes, 16-byte tag |
-
-DES-CBC requires PKCS#7 padding and does not detect tampering. AES-GCM and ChaCha20-Poly1305 are authenticated-encryption constructions. This is not a like-for-like security comparison: the constructions provide different security properties.
-
-## Experimental method
-
-Every benchmark trial creates a fresh random key and IV/nonce. Setup time includes key/nonce generation and cipher-object initialization. Operation timing measures the encryption or decryption call separately. Raw records preserve setup, operation and combined timings. All time values are milliseconds.
-
-Run multiple trials and report the median and spread (range or IQR). Timing depends on CPU, operating system, Python, library version, background load, input size and implementation. Record the environment shown in the application.
+- Controlled one-bit-flip avalanche observation.
+- Parameter table, Python/library versions and automated tests.
 
 ## Windows setup (PowerShell)
+Open PowerShell in this project folder and run:
 
 ```powershell
 python -m venv venv
-venv\\Scripts\\Activate.ps1
+venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
@@ -66,60 +34,77 @@ python -m pip install -r requirements.txt
 If PowerShell blocks activation, use Command Prompt:
 
 ```cmd
-venv\\Scripts\\activate.bat
+venv\Scripts\activate.bat
 python -m pip install -r requirements.txt
 ```
 
-## Run the Flask application locally
-
-From the repository root:
+## Run the application locally
+The deployed application uses Flask. From the project root, install the dependencies and start the Flask development server:
 
 ```powershell
+python -m pip install -r requirements.txt
 python -m flask --app src.app run
 ```
 
-Open `http://127.0.0.1:5000` in your browser.
+Open the local URL shown in the terminal. In the browser, choose built-in sample files or upload an authorized file, select algorithms and trials, then run the experiment. The Vercel deployment serves the same browser interface through the Flask application in `src/app.py`.
 
 ## Run automated tests
-
 ```powershell
 pytest -q
 ```
 
 ## Project structure
-
 ```text
-├── dataset/                  # reproducible text and binary samples
+Cryptographic_Algorithm_Comparison_Lab_Final/
+├── dataset/
+│   ├── text/                 # reproducible text samples
+│   └── binary/               # reproducible binary samples
 ├── docs/
 │   ├── architecture.md
-│   ├── backend_workflow.md
 │   ├── architecture_flowchart.png
 │   ├── reproducibility.md
 │   ├── parameter_table.md
 │   └── test_plan_and_evidence.md
-├── evidence/
-├── results/                  # historical CSVs, graphs and report outputs
+├── results/                  # supplied CSVs, graphs, and report
 ├── src/
-│   ├── app.py                # Flask UI and JSON API routes
-│   └── crypto_lab.py         # cryptographic and experiment engine
+│   ├── app.py                # Flask web interface and JSON API
+│   └── crypto_lab.py         # cipher and experiment logic
 ├── tests/
-│   ├── test_crypto_lab.py
-│   └── test_api.py
-├── report.pdf
-├── report.docx
+│   └── test_crypto_lab.py
+├── report.pdf                # complete project report (PDF)
+├── report.docx               # editable complete project report
 ├── requirements.txt
 └── README.md
 ```
 
-## Interpretation and limitations
+## Experimental method and timing policy
+Every trial creates a fresh random key and IV/nonce. Setup time includes key/nonce generation and cipher-object initialization. The operation timing starts immediately before the encrypt/decrypt operation and excludes setup. Raw records contain setup, operation and combined total timings. All time values are milliseconds.
 
+Run multiple trials and report the median and spread (range or IQR). Keep raw CSV records. Timing depends on CPU, operating system, Python, library version, background load, input size and implementation. Record the environment shown in the application.
+
+## Interpretation and limitations
+DES-CBC is unauthenticated and requires padding. AES-GCM and ChaCha20-Poly1305 provide authenticated encryption. Therefore, the comparison is not perfectly like-for-like: security properties and overhead differ. Describe the results as measurements of these implementations under your documented conditions, not a universal algorithm ranking.
+
+Bit frequencies, byte frequencies and avalanche observations are optional descriptive experiments. They do not demonstrate resistance to cryptanalysis and are not security certificates. A single avalanche value depends on algorithm, mode, message and procedure.
+
+## Security warnings
 - DES is obsolete. Never use it for real or confidential information.
 - Never reuse a nonce with the same key in AES-GCM or ChaCha20-Poly1305.
-- The avalanche demonstration uses fixed lab-only parameters to make a classroom observation repeatable. Never copy those parameters into real encryption.
-- Frequency and avalanche observations are not cryptanalysis, security certificates, or proof of resistance to attacks.
-- Performance results describe these implementations under the recorded conditions; they are not a universal algorithm ranking.
-- Use only synthetic or authorized data. This educational prototype is not a production security product.
+- The avalanche demonstration uses fixed parameters only to make a classroom experiment repeatable. Never copy those parameters into real encryption.
+- Use only synthetic or authorized data.
+- This is an educational prototype, not a production security product.
 
-## Deployment note
+## Before submission
+1. Run tests and save the terminal output/screenshot.
+2. Run the app on your own computer.
+3. Run the same dataset/algorithm/trial settings and save the generated CSVs.
+4. Record the computer/software environment.
+5. Insert your actual plots, CSV summary and screenshots into the report. Do not invent results.
+6. Be ready to explain why DES is obsolete, why AEAD differs from CBC, what median/range mean, and why statistical observations do not prove security.
 
-The current repository application is Flask, with the application entry point at `src/app.py`. The project homepage metadata points to the Vercel deployment. A Streamlit-hosted URL should not be presented as this Flask revision unless that deployment is explicitly configured to use the same repository and application entry point. Verify the hosting provider's repository, branch, root directory and startup settings before claiming the live deployment is synchronized.
+## Complete report and supporting documentation
+- `report.pdf` and `report.docx` contain the complete project report.
+- `results/parameter_table.csv` contains the algorithm parameter table.
+- `docs/architecture_flowchart.png` contains the architecture flowchart.
+- `docs/reproducibility.md` and `docs/test_plan_and_evidence.md` explain reproduction and evidence status.
+- Historical result summaries are preserved; both 1 KB runs remain separate.
