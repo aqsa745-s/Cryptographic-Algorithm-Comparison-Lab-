@@ -567,24 +567,32 @@ $("wfRun").addEventListener("click", async () => {
     const res = await fetch("/api/workflow-demo", {method:"POST", headers:{"Content-Type":"application/json"},
       body:JSON.stringify({algorithm:$("wfAlg").value, message:$("wfMessage").value})});
     const d = await res.json(); if (!res.ok) throw new Error(d.error || "Workflow failed.");
-    const rows = [
-      ["Algorithm",d.algorithm],["Original plaintext",d.plaintext],["Plaintext bytes (hex)",d.plaintext_hex],
-      ["IV / nonce (hex)",d.iv_or_nonce_hex],["Ciphertext (hex)",d.ciphertext_hex],
-      ["Authentication tag (hex)",d.tag_hex || "Not used by DES-CBC"],["Decrypted plaintext",d.recovered],
-      ["Encryption time (ms)",d.encryption_ms],["Decryption time (ms)",d.decryption_ms],
-      ["Encrypted package size (bytes)",d.package_bytes]
-    ];
+    const isDes = d.algorithm === "DES-CBC (educational)";
+    const keySize = isDes ? "8 bytes (64-bit format; 56 effective bits)" : "32 bytes (256 bits)";
+    const keyMethod = "A fresh key is created for this run using Python's cryptographically secure random generator (os.urandom). The key stays on the backend and is never shown or sent back to the browser.";
+    const ivMethod = isDes ? "8-byte random IV; CBC uses it to start the first block." : "12-byte random nonce; it is required by this algorithm for this encryption run.";
+    const encryptMethod = isDes
+      ? "DES-CBC pads the message into 8-byte blocks, then encrypts each block using CBC chaining."
+      : d.algorithm === "AES-256-GCM"
+        ? "AES-256-GCM encrypts the message with counter mode and creates an authentication tag."
+        : "ChaCha20 creates a keystream and combines it with the message; Poly1305 creates an authentication tag.";
+    const decryptMethod = isDes
+      ? "DES-CBC decrypts the ciphertext and removes the padding. CBC does not check an authentication tag."
+      : "The backend decrypts the ciphertext and verifies the authentication tag before accepting the recovered message.";
     $("wfOutput").innerHTML = `
-      <div class="banner ${d.verified ? "ok":"bad"}">${d.verified ? "STEP 5 — VERIFIED: decrypted text exactly matches your original input.":"STEP 5 — VERIFICATION FAILED: recovered text does not match."}</div>
+      <div class="banner ${d.verified ? "ok":"bad"}">${d.verified ? "SUCCESS — decryption recovered the exact original message.":"VERIFICATION FAILED — the recovered message is different."}</div>
       <div class="flow">
-        <div class="flow-step"><span class="flow-num">STEP 3</span><b>Encryption output</b><p><strong>Algorithm:</strong> ${esc(d.algorithm)}</p><p><strong>Plaintext (hex):</strong> <code style="overflow-wrap:anywhere">${esc(d.plaintext_hex)}</code></p><p><strong>Ciphertext (hex):</strong> <code style="overflow-wrap:anywhere">${esc(d.ciphertext_hex)}</code></p><p><strong>IV / nonce:</strong> <code style="overflow-wrap:anywhere">${esc(d.iv_or_nonce_hex)}</code></p><p><strong>Authentication tag:</strong> <code style="overflow-wrap:anywhere">${esc(d.tag_hex || "Not used by DES-CBC")}</code></p></div>
+        <div class="flow-step"><span class="flow-num">RESULT 1 · INPUT</span><b>What did you enter?</b><p><strong>Original message:</strong> ${esc(d.plaintext)}</p><p><strong>Text size:</strong> ${esc(d.input_bytes)} bytes (UTF-8)</p><p class="small">The backend converts your text into bytes before encryption.</p></div>
         <div class="flow-arrow" aria-hidden="true">↓</div>
-        <div class="flow-step"><span class="flow-num">STEP 4</span><b>Decryption output</b><p><strong>Recovered plaintext:</strong> ${esc(d.recovered)}</p><p><strong>Decryption time:</strong> ${esc(d.decryption_ms)} ms</p></div>
+        <div class="flow-step"><span class="flow-num">RESULT 2 · KEY GENERATION</span><b>How was the secret key created?</b><p>${esc(keyMethod)}</p><p><strong>Key size:</strong> ${esc(keySize)}</p><p><strong>Key value:</strong> Hidden for security — the app never displays or returns it.</p><p><strong>IV / nonce:</strong> <code style="overflow-wrap:anywhere">${esc(d.iv_or_nonce_hex)}</code></p><p class="small">${esc(ivMethod)} The IV/nonce is not the secret key.</p></div>
         <div class="flow-arrow" aria-hidden="true">↓</div>
-        <div class="flow-step"><span class="flow-num">STEP 5</span><b>Verification result</b><p>${d.verified ? "Exact match — original and recovered messages are identical." : "Mismatch — do not treat this run as successful."}</p><p><strong>Encryption time:</strong> ${esc(d.encryption_ms)} ms · <strong>Package size:</strong> ${esc(d.package_bytes)} bytes</p></div>
+        <div class="flow-step"><span class="flow-num">RESULT 3 · ENCRYPTION</span><b>How did the message become ciphertext?</b><p>${esc(encryptMethod)}</p><p><strong>Selected algorithm:</strong> ${esc(d.algorithm)}</p><p><strong>Plaintext (hex):</strong> <code style="overflow-wrap:anywhere">${esc(d.plaintext_hex)}</code></p><p><strong>Ciphertext (hex):</strong> <code style="overflow-wrap:anywhere">${esc(d.ciphertext_hex)}</code></p><p><strong>Authentication tag:</strong> <code style="overflow-wrap:anywhere">${esc(d.tag_hex || "Not used by DES-CBC")}</code></p><p><strong>Encryption time:</strong> ${esc(d.encryption_ms)} ms</p></div>
+        <div class="flow-arrow" aria-hidden="true">↓</div>
+        <div class="flow-step"><span class="flow-num">RESULT 4 · DECRYPTION</span><b>How was the original message recovered?</b><p>${esc(decryptMethod)}</p><p><strong>Decrypted message:</strong> ${esc(d.recovered)}</p><p><strong>Decryption time:</strong> ${esc(d.decryption_ms)} ms</p></div>
+        <div class="flow-arrow" aria-hidden="true">↓</div>
+        <div class="flow-step"><span class="flow-num">RESULT 5 · VERIFICATION</span><b>Did decryption work correctly?</b><p>${d.verified ? "Yes. The original and decrypted messages match exactly, byte for byte." : "No. The messages do not match."}</p><p><strong>Encrypted package size:</strong> ${esc(d.package_bytes)} bytes</p><p><strong>Final result:</strong> ${d.verified ? "Encryption and decryption successful." : "Do not trust this result."}</p></div>
       </div>
-      <p class="small">${esc(d.key_note)} ${esc(d.mode_note)}</p>
-      <p class="small">The secret key is generated and used by the backend but is intentionally not displayed.</p>`;
+      <p class="small">${esc(d.mode_note)} Remember: DES is obsolete and is included only for educational comparison.</p>`;
     setStatus($("wfStatus"), "Completed. Outputs above are from the actual cryptographic functions.");
   } catch(e) { setStatus($("wfStatus"), e.message, true); }
   finally { btn.disabled = false; }
