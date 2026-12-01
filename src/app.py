@@ -132,6 +132,38 @@ def api_avalanche():
     return jsonify(avalanche_demo(algorithm, message.encode("utf-8")))
 
 
+@app.post("/api/workflow-demo")
+def api_workflow_demo():
+    """Run a real encrypt/decrypt demonstration using the lab implementation."""
+    body = request.get_json(silent=True) or {}
+    algorithm, message = body.get("algorithm", ""), body.get("message", "")
+    if algorithm not in ALGORITHMS:
+        return jsonify(error="Select a supported algorithm."), 400
+    if not isinstance(message, str) or not message:
+        return jsonify(error="Enter a message first."), 400
+    data = message.encode("utf-8")
+    if len(data) > 4096:
+        return jsonify(error="Use a message of 4 KB or less."), 400
+    try:
+        package, recovered, enc_setup, enc_ms, dec_setup, dec_ms, ciphertext = encrypt_decrypt(algorithm, data)
+        if algorithm == "DES-CBC (educational)":
+            iv, tag, cipher_bytes = package[:8], None, package[8:]
+            key_note = "A fresh random 8-byte DES key (56 effective bits) was generated and kept server-side."
+            mode_note = "CBC mode has no authentication tag; it does not detect tampering."
+        else:
+            iv, tag, cipher_bytes = package[:12], package[12:28], package[28:]
+            key_note = "A fresh random 32-byte (256-bit) key was generated and kept server-side."
+            mode_note = "AEAD: the authentication tag was checked during decryption."
+        return jsonify(algorithm=algorithm, plaintext=message, plaintext_hex=data.hex(),
+            ciphertext_hex=cipher_bytes.hex(), package_hex=package.hex(),
+            iv_or_nonce_hex=iv.hex(), tag_hex=tag.hex() if tag else None,
+            recovered=recovered.decode("utf-8", errors="replace"), verified=(recovered == data),
+            key_note=key_note, mode_note=mode_note, encryption_ms=enc_ms,
+            decryption_ms=dec_ms, input_bytes=len(data), package_bytes=len(package))
+    except Exception as exc:
+        return jsonify(error=f"Demo failed: {type(exc).__name__}: {exc}"), 400
+
+
 @app.errorhandler(413)
 def too_large(_):
     return jsonify(error="File is larger than 4 MB. Vercel limits request size; use a smaller file."), 413
@@ -222,7 +254,7 @@ ol li{margin:6px 0}
   <button role="tab" aria-selected="true" data-tab="bench">Benchmark</button>
   <button role="tab" aria-selected="false" data-tab="stats">Statistical observations</button>
   <button role="tab" aria-selected="false" data-tab="params">Parameters and environment</button>
-  <button role="tab" aria-selected="false" data-tab="workflow">Backend Workflow</button>
+  <button role="tab" aria-selected="false" data-tab="workflow">Interactive Workflow</button>
   <button role="tab" aria-selected="false" data-tab="help">How to use</button>
 </nav>
 
@@ -288,39 +320,31 @@ ol li{margin:6px 0}
 
 <section class="tab" id="tab-workflow">
   <div class="panel">
-    <h2>How the system works behind the scenes</h2>
-    <p class="small">This diagram follows the actual Flask routes and experiment functions used by this application.</p>
-    <div class="flow">
-      <div class="flow-step"><span class="flow-num">01</span><b>Browser input</b><p>Select algorithms, sample files or upload a file, and choose 3–30 trials.</p></div>
-      <div class="flow-arrow">↓</div>
-      <div class="flow-step"><span class="flow-num">02</span><b>Flask API — /api/benchmark</b><p>The server validates selections, reads the input bytes and limits the trial count.</p></div>
-      <div class="flow-arrow">↓</div>
-      <div class="flow-step"><span class="flow-num">03</span><b>Experiment controller</b><p>The benchmark function sends the same input bytes to each selected algorithm for every trial.</p></div>
-      <div class="flow-arrow">↓</div>
-      <div class="flow-grid">
-        <div class="flow-branch"><b>DES-CBC</b><p>Generate key and IV → pad → encrypt → decrypt → unpad</p><small>Unauthenticated; obsolete classroom comparison only.</small></div>
-        <div class="flow-branch"><b>AES-256-GCM</b><p>Generate key and nonce → encrypt + authentication tag → verify tag and decrypt</p><small>Authenticated encryption (AEAD).</small></div>
-        <div class="flow-branch"><b>ChaCha20-Poly1305</b><p>Generate key and nonce → encrypt + authentication tag → verify tag and decrypt</p><small>Authenticated encryption (AEAD).</small></div>
-      </div>
-      <div class="flow-arrow">↓</div>
-      <div class="flow-step"><span class="flow-num">04</span><b>Timing and correctness checks</b><p>Setup and operation times are measured separately. Recovered bytes are compared exactly with the original input.</p></div>
-      <div class="flow-arrow">↓</div>
-      <div class="flow-step"><span class="flow-num">05</span><b>Data analysis — Pandas</b><p>Raw trial records are grouped to calculate median, minimum, maximum and range for each algorithm and dataset.</p></div>
-      <div class="flow-arrow">↓</div>
-      <div class="flow-step"><span class="flow-num">06</span><b>Results returned to browser</b><p>Flask returns JSON. Chart.js displays comparison charts and the browser creates raw and summary CSV downloads.</p></div>
-    </div>
-  </div>
-  <div class="panel">
-    <h2>Other backend experiments</h2>
+    <h2>Interactive Cryptography Workflow</h2>
+    <p class="small">Enter your own message. The actual Flask backend encrypts it, decrypts it, and verifies the recovered value.</p>
     <div class="row">
-      <div><b>/api/frequency</b><p class="small">Reads an uploaded file and calculates bit-one/zero fractions and byte-frequency counts.</p></div>
-      <div><b>/api/avalanche</b><p class="small">Flips one bit in a short message, runs the selected algorithm with fixed lab-only parameters, and counts differing ciphertext bits.</p></div>
-      <div><b>/api/info</b><p class="small">Provides algorithm settings, sample names, software environment and trial limit to the browser.</p></div>
+      <div><label for="wfAlg">Select algorithm</label><select id="wfAlg"><option>DES-CBC (educational)</option><option>AES-256-GCM</option><option>ChaCha20-Poly1305</option></select></div>
+      <div><label for="wfMessage">Enter plaintext message</label><textarea id="wfMessage" rows="4" maxlength="4096">Hello! This is my cryptography experiment.</textarea></div>
+    </div>
+    <p><button class="primary" id="wfRun">Run Encryption + Decryption</button></p>
+    <div class="status" id="wfStatus" role="status"></div><div id="wfOutput"></div>
+  </div>
+  <div class="panel"><h2>Cryptographic algorithms and formulas</h2>
+    <div class="row">
+      <div><b>DES-CBC</b><p class="small">16-round Feistel block cipher; 64-bit key representation, 56 effective bits; 8-byte blocks and IV; PKCS#7 padding.</p><p><code>C₁ = Eₖ(P₁ ⊕ IV)</code></p><p class="small">Next blocks: <code>Cᵢ = Eₖ(Pᵢ ⊕ Cᵢ₋₁)</code>. Decryption reverses the block operation. CBC has no authentication.</p></div>
+      <div><b>AES-256-GCM</b><p class="small">AES-256 uses 14 rounds. GCM combines counter-mode encryption with GHASH authentication.</p><p><code>C = GCTRₖ(IV, J₀, P)</code></p><p class="small"><code>T = Eₖ(J₀) ⊕ GHASH_H(A,C)</code>. The tag is verified during decryption.</p></div>
+      <div><b>ChaCha20-Poly1305</b><p class="small">ChaCha20 uses add, rotate and XOR operations; Poly1305 authenticates ciphertext and associated data.</p><p><code>C = P ⊕ ChaCha20(K,N)</code></p><p class="small"><code>T = Poly1305(r,s,A,C)</code>. Tag verification is required before accepting plaintext.</p></div>
     </div>
   </div>
-  <div class="panel">
-    <h2>Important interpretation</h2>
-    <p class="small">This application measures these implementations under the current server conditions. DES-CBC is not authenticated, while AES-GCM and ChaCha20-Poly1305 are AEAD schemes, so their security properties are not identical. Timing, frequency and a single avalanche observation do not prove that an algorithm is secure.</p>
+  <div class="panel"><h2>Mathematical analysis</h2>
+    <p><b>XOR:</b> <code>A ⊕ B</code> — bitwise operation used in CBC and stream-cipher operations.</p>
+    <p><b>Hamming Distance:</b> <code>HD(X,Y) = Σ bitcount(Xᵢ ⊕ Yᵢ)</code> — counts differing bits.</p>
+    <p><b>Avalanche ratio:</b> <code>HD(C,C′) / total compared bits</code> — measures observed ciphertext change after a one-bit input change.</p>
+    <p><b>Bit-one frequency:</b> <code>number of 1 bits / total bits</code> — a descriptive statistic, not proof of security.</p>
+    <p class="small">Use the Statistical Observations tab to run the project's actual avalanche and bit-frequency experiments.</p>
+  </div>
+  <div class="panel"><h2>Interpretation and security notes</h2>
+    <p class="small">A fresh random key is generated for each run and kept on the server; it is not exposed in the browser. The IV/nonce and tag are shown as demonstration metadata. DES is obsolete and must never protect real data. Never reuse a nonce with the same key in AES-GCM or ChaCha20-Poly1305.</p>
   </div>
 </section>
 
@@ -458,6 +482,29 @@ $("runBtn").addEventListener("click", async () => {
   } finally {
     $("runBtn").disabled = false;
   }
+});
+
+$("wfRun").addEventListener("click", async () => {
+  const btn = $("wfRun"); btn.disabled = true; $("wfOutput").innerHTML = "";
+  setStatus($("wfStatus"), "Running real encryption and decryption on the backend...");
+  try {
+    const res = await fetch("/api/workflow-demo", {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({algorithm:$("wfAlg").value, message:$("wfMessage").value})});
+    const d = await res.json(); if (!res.ok) throw new Error(d.error || "Workflow failed.");
+    const rows = [
+      ["Algorithm",d.algorithm],["Original plaintext",d.plaintext],["Plaintext bytes (hex)",d.plaintext_hex],
+      ["IV / nonce (hex)",d.iv_or_nonce_hex],["Ciphertext (hex)",d.ciphertext_hex],
+      ["Authentication tag (hex)",d.tag_hex || "Not used by DES-CBC"],["Decrypted plaintext",d.recovered],
+      ["Encryption time (ms)",d.encryption_ms],["Decryption time (ms)",d.decryption_ms],
+      ["Encrypted package size (bytes)",d.package_bytes]
+    ];
+    $("wfOutput").innerHTML = `<div class="banner ${d.verified ? "ok":"bad"}">${d.verified ? "SUCCESS — decrypted text exactly matches your input.":"Verification failed."}</div>
+      <p class="small">${esc(d.key_note)} ${esc(d.mode_note)}</p>
+      <div class="scroll"><table><tbody>${rows.map(r=>"<tr><th>"+esc(r[0])+"</th><td style='white-space:normal;overflow-wrap:anywhere'>"+esc(r[1])+"</td></tr>").join("")}</tbody></table></div>
+      <p class="small">The secret key is generated and used by the backend but is intentionally not displayed.</p>`;
+    setStatus($("wfStatus"), "Completed. Outputs above are from the actual cryptographic functions.");
+  } catch(e) { setStatus($("wfStatus"), e.message, true); }
+  finally { btn.disabled = false; }
 });
 
 $("freqBtn").addEventListener("click", async () => {
