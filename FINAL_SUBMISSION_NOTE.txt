@@ -1,25 +1,17 @@
 ARTIFACT 5 — UPDATED SUBMISSION PACKAGE
 
-This package contains the Python source, Flask browser application and JSON API,
-report (PDF and editable DOCX), datasets, historical results, plots, architecture
-documentation, automated tests, README and the available student evidence.
+This package contains the project source, Streamlit app, report (PDF and editable DOCX),
+dataset, historical results, plots, architecture flowchart, automated tests, README,
+and the fresh evidence currently available from the student.
 
-Fresh local verification previously shared by the student:
+Fresh local verification shared by the student:
 - `python -m pytest -q` -> 21 passed in 2.39s
 - Fresh app experiment: DES-CBC, AES-256-GCM and ChaCha20-Poly1305 selected; 10 trials;
   raw trial records shown in the app; browser download prompts shown for summary/raw CSV.
 
-Repository backend workflow:
-- Flask interface and API: `src/app.py`
-- Cryptographic and experiment engine: `src/crypto_lab.py`
-- Interactive real encryption/decryption endpoint: `POST /api/workflow-demo`
-- Backend workflow documentation: `docs/backend_workflow.md`
-- API integration tests: `tests/test_api.py`
-- GitHub Actions test workflow: `.github/workflows/backend-tests.yml`
-
 Evidence included:
-- `evidence/01_fresh_experiment_app_and_downloads.png`: screenshot supplied by the student.
-- `evidence/02_test_run_transcript.txt`: transcript of the terminal result shared in chat,
+- evidence/01_fresh_experiment_app_and_downloads.png: screenshot supplied by the student.
+- evidence/02_test_run_transcript.txt: transcript of the terminal result shared in chat,
   not a screenshot.
 
 TWO LAST FILE ACTIONS BEFORE HANDING IN:
@@ -28,11 +20,9 @@ TWO LAST FILE ACTIONS BEFORE HANDING IN:
    raw_results_fresh_2026-11-15.csv
    summary_results_fresh_2026-11-15.csv
    These CSV contents were not present in the uploaded ZIP, so they are not invented.
-2. If required, save a PowerShell screenshot showing the earlier `21 passed` result into
-   evidence/ as `02_test_results.png`. The TXT transcript is not a screenshot.
+2. If required, save a PowerShell screenshot showing `21 passed` into evidence/ as
+   02_test_results.png. The TXT transcript is not a screenshot.
 
-The historical report results and the new local experiment are separate datasets.
-Do not claim they are identical or merge them without checking raw records and method.
-The current repository implementation is Flask; verify hosting configuration before
-claiming that a Streamlit URL is running this exact Flask revision.
-DES-CBC is included only for educational comparison and is not suitable for real data.
+Also record a short demo if the instructor requires it. Do not claim the report's historical
+results are the same as the new local experiment. DES-CBC is included only for educational
+comparison; this is not a production security product.
