@@ -327,6 +327,30 @@ ol li{margin:6px 0}
       <div class="flow-branch"><b>2. Compare performance</b><p>Run repeated trials on the same input. The app measures setup, encryption and decryption time, then summarizes the results and provides charts and CSV files.</p><small>Use the Benchmark tab</small></div>
       <div class="flow-branch"><b>3. Explore output patterns</b><p>Inspect bit/byte frequencies and the effect of changing one input bit. These are classroom observations, not proof of security.</p><small>Use Statistical Observations</small></div>
     </div>
+    <div class="panel" style="margin-top:20px">
+      <h2>How the Backend Works</h2>
+      <p class="small">This explains the actual server-side process in this project. Select a stage to understand what happens behind the screen. The live demo below runs the real backend functions.</p>
+      <label for="backendStage">Explore a backend stage</label>
+      <select id="backendStage">
+        <option value="request">1. Frontend sends request</option>
+        <option value="validation">2. Flask validates input</option>
+        <option value="key">3. Backend creates key and IV/nonce</option>
+        <option value="encrypt">4. PyCryptodome encrypts data</option>
+        <option value="decrypt">5. Backend decrypts data</option>
+        <option value="verify">6. Backend verifies the result</option>
+        <option value="response">7. Backend returns output</option>
+      </select>
+      <div class="flow-step" style="margin-top:12px" id="backendStageDetail" aria-live="polite"></div>
+      <h2 style="margin-top:22px">Choose an Algorithm to Learn How It Works</h2>
+      <label for="backendAlg">Cryptographic algorithm</label>
+      <select id="backendAlg">
+        <option value="DES-CBC (educational)">DES-CBC (educational)</option>
+        <option value="AES-256-GCM">AES-256-GCM</option>
+        <option value="ChaCha20-Poly1305">ChaCha20-Poly1305</option>
+      </select>
+      <div class="flow-step" style="margin-top:12px" id="backendAlgDetail" aria-live="polite"></div>
+      <p class="small">The explanations reflect the implementation in <code>src/crypto_lab.py</code>. Secret keys are generated on the server and are not displayed to the browser.</p>
+    </div>
     <h2 style="margin-top:24px">How to Perform the Main Workflow</h2>
     <p class="small">Use the live controls below. The browser sends your message to the Python backend; the backend performs the real cryptographic operations and returns the result for display.</p>
     <div class="flow" aria-label="Encryption workflow">
@@ -421,6 +445,40 @@ document.querySelectorAll("input[name=src]").forEach(r => r.addEventListener("ch
   $("uploadBox").style.display = up ? "block" : "none";
   $("sampleBox").style.display = up ? "none" : "block";
 }));
+
+const backendStages = {
+  request: ["Frontend request", "When you click Run Encryption + Decryption, the browser sends the selected algorithm and message as JSON to the Flask endpoint POST /api/workflow-demo. The message is UTF-8 encoded by the backend."],
+  validation: ["Input validation", "Flask checks that the algorithm is one of the three supported choices, that the message is text and non-empty, and that it is no larger than 4 KB. Invalid input receives an error response instead of being encrypted."],
+  key: ["Key and IV/nonce generation", "The Python backend uses a cryptographically secure random source (os.urandom) to create a fresh secret key and IV/nonce for this run. The key remains on the server. DES uses an 8-byte key and 8-byte IV; AES-256-GCM and ChaCha20-Poly1305 use a 32-byte key and 12-byte nonce."],
+  encrypt: ["Encryption with PyCryptodome", "The backend creates the selected cipher using PyCryptodome, then converts the plaintext into ciphertext. DES-CBC pads the message to an 8-byte block boundary before encryption. AES-GCM and ChaCha20-Poly1305 encrypt and create an authentication tag."],
+  decrypt: ["Decryption", "The backend creates a decryption cipher using the same run's key and IV/nonce, then decrypts the ciphertext. DES-CBC removes its PKCS#7 padding. AES-GCM and ChaCha20-Poly1305 use decrypt_and_verify, which checks the authentication tag while recovering the plaintext."],
+  verify: ["Correctness verification", "The backend compares the recovered bytes with the original input bytes. If they are identical, verified is true; otherwise it is false. For AES-GCM and ChaCha20-Poly1305, an invalid authentication tag causes decryption to fail."],
+  response: ["Backend response to frontend", "Flask returns JSON containing the algorithm, plaintext and ciphertext representations, IV/nonce, authentication tag when used, recovered message, verification result, operation timings and encrypted package size. The browser displays these returned values. The secret key is deliberately not returned."]
+};
+const backendAlgorithms = {
+  "DES-CBC (educational)": ["DES-CBC — 16-round Feistel block cipher", "The implementation generates an 8-byte key (64-bit representation; 56 effective key bits) and an 8-byte IV. The plaintext is PKCS#7-padded to 8-byte blocks. CBC combines each plaintext block with the previous ciphertext block (or IV for the first block) using XOR before DES encryption. The output package is IV + ciphertext. CBC does not authenticate data, and DES is obsolete; this option is for classroom comparison only."],
+  "AES-256-GCM": ["AES-256-GCM — authenticated block-cipher mode", "The implementation generates a 32-byte (256-bit) key and a 12-byte nonce. AES-256 uses 14 rounds. GCM uses counter-mode encryption to produce ciphertext and GHASH to calculate an authentication tag. The output package is nonce + 16-byte tag + ciphertext. During decryption, decrypt_and_verify checks the tag; tampered data is rejected."],
+  "ChaCha20-Poly1305": ["ChaCha20-Poly1305 — authenticated stream-cipher construction", "The implementation generates a 32-byte key and a 12-byte nonce. ChaCha20 produces a keystream using add, rotate and XOR operations; plaintext is XORed with that stream to create ciphertext. Poly1305 calculates a 16-byte authentication tag. The output package is nonce + tag + ciphertext. During decryption, decrypt_and_verify checks the tag before accepting the recovered message."]
+};
+function showBackendStage(){
+  const item = backendStages[$("backendStage").value];
+  $("backendStageDetail").innerHTML = "<b>" + esc(item[0]) + "</b><p>" + esc(item[1]) + "</p>";
+}
+function showBackendAlgorithm(){
+  const item = backendAlgorithms[$("backendAlg").value];
+  $("backendAlgDetail").innerHTML = "<b>" + esc(item[0]) + "</b><p>" + esc(item[1]) + "</p>";
+}
+$("backendStage").addEventListener("change", showBackendStage);
+$("backendAlg").addEventListener("change", () => {
+  $("wfAlg").value = $("backendAlg").value;
+  showBackendAlgorithm();
+});
+$("wfAlg").addEventListener("change", () => {
+  $("backendAlg").value = $("wfAlg").value;
+  showBackendAlgorithm();
+});
+showBackendStage();
+showBackendAlgorithm();
 
 async function init(){
   try {
