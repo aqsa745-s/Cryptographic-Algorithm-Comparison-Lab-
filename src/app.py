@@ -12,7 +12,8 @@ from flask import Flask, Response, jsonify, request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crypto_lab import (  # noqa: E402
     ALGORITHMS, PARAMETERS, avalanche_demo, benchmark, bit_frequency,
-    byte_frequency, environment_info, summarize_results, encrypt_decrypt,\n    encrypt_saved_message, decrypt_saved_message,
+    byte_frequency, environment_info, summarize_results, encrypt_decrypt,
+    encrypt_saved_message, decrypt_saved_message,
 )
 
 app = Flask(__name__)
@@ -450,7 +451,7 @@ ol li{margin:6px 0}
       <h2>Encrypted Message Vault — Save, Download and Decrypt Later</h2>
       <p class="small">Encrypt a message with a passphrase, save the encrypted package in this browser, or download it as a JSON file. Later, retrieve or upload the package and enter the same passphrase to decrypt it.</p>
       <div class="row">
-        <div><label for="vaultAlg">Encryption algorithm</label><select id="vaultAlg"><option> AES-256-GCM</option><option>ChaCha20-Poly1305</option><option>DES-CBC (educational)</option></select></div>
+        <div><label for="vaultAlg">Encryption algorithm</label><select id="vaultAlg"><option>AES-256-GCM</option><option>ChaCha20-Poly1305</option><option>DES-CBC (educational)</option></select></div>
         <div><label for="vaultPass">Passphrase (minimum 10 characters)</label><input id="vaultPass" type="password" autocomplete="new-password" placeholder="Create a strong passphrase"></div>
       </div>
       <label for="vaultMessage">Message to encrypt and save</label><textarea id="vaultMessage" rows="3" maxlength="1000000" placeholder="Enter the message you want to protect..."></textarea>
@@ -777,10 +778,9 @@ function saveEnvelopeFile(envelope, filename) {
 async function renderVaultList() {
   const list = await vaultGetAll();
   if (!list.length) { $("vaultList").innerHTML = '<p class="small">No messages saved in this browser yet.</p>'; return; }
-  $("vaultList").innerHTML = tableHTML(list.map(x => ({
-    ID:x.id, Algorithm:x.algorithm, Saved:x.savedAt, "Size (bytes)":x.messageBytes,
-    Action:'<button class="secondary" data-vault-open="'+esc(x.id)+'">Decrypt</button> <button class="secondary" data-vault-download="'+esc(x.id)+'">Download</button> <button class="secondary" data-vault-delete="'+esc(x.id)+'">Delete</button>'
-  })), ["ID","Algorithm","Saved","Size (bytes)","Action"]);
+  $("vaultList").innerHTML = '<table><thead><tr><th>ID</th><th>Algorithm</th><th>Saved</th><th>Size (bytes)</th><th>Actions</th></tr></thead><tbody>' +
+    list.map(x => '<tr><td>'+esc(x.id)+'</td><td>'+esc(x.algorithm)+'</td><td>'+esc(x.savedAt)+'</td><td>'+esc(x.messageBytes)+'</td><td><button class="secondary" data-vault-open="'+esc(x.id)+'">Select</button><button class="secondary" data-vault-download="'+esc(x.id)+'">Download</button><button class="secondary" data-vault-delete="'+esc(x.id)+'">Delete</button></td></tr>').join('') +
+    '</tbody></table>';
   $("vaultList").querySelectorAll("[data-vault-open]").forEach(b => b.onclick = async () => {
     const item=(await vaultGetAll()).find(x=>x.id===b.dataset.vaultOpen);
     if(item){ $("vaultImport").value=""; window.selectedVaultEnvelope=item.package; $("vaultDecryptPass").focus(); setStatus($("vaultStatus"),"Saved package selected. Enter its passphrase in the decrypt section below."); }
