@@ -12,7 +12,7 @@ from flask import Flask, Response, jsonify, request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crypto_lab import (  # noqa: E402
     ALGORITHMS, PARAMETERS, avalanche_demo, benchmark, bit_frequency,
-    byte_frequency, environment_info, summarize_results, encrypt_decrypt,
+    byte_frequency, environment_info, summarize_results, encrypt_decrypt,\n    encrypt_saved_message, decrypt_saved_message,
 )
 
 app = Flask(__name__)
@@ -205,6 +205,37 @@ def api_workflow_demo():
     except Exception as exc:
         return jsonify(error=f"Demo failed: {type(exc).__name__}: {exc}"), 400
 
+
+
+@app.post("/api/vault/encrypt")
+def api_vault_encrypt():
+    body = request.get_json(silent=True) or {}
+    algorithm, message, passphrase = body.get("algorithm"), body.get("message"), body.get("passphrase")
+    if algorithm not in ALGORITHMS:
+        return jsonify(error="Select a supported algorithm."), 400
+    if not isinstance(message, str) or not message:
+        return jsonify(error="Enter a message to encrypt."), 400
+    if len(message.encode("utf-8")) > 1000000:
+        return jsonify(error="Message must be 1 MB or smaller."), 400
+    if not isinstance(passphrase, str) or len(passphrase) < 10:
+        return jsonify(error="Use a passphrase with at least 10 characters."), 400
+    try:
+        envelope = encrypt_saved_message(algorithm, message.encode("utf-8"), passphrase)
+        return jsonify(package=envelope, message_bytes=len(message.encode("utf-8")))
+    except Exception as exc:
+        return jsonify(error=f"Encryption failed: {type(exc).__name__}: {exc}"), 400
+
+
+@app.post("/api/vault/decrypt")
+def api_vault_decrypt():
+    body = request.get_json(silent=True) or {}
+    try:
+        recovered = decrypt_saved_message(body.get("package"), body.get("passphrase", ""))
+        return jsonify(message=recovered.decode("utf-8"), verified=True)
+    except UnicodeDecodeError:
+        return jsonify(error="Decrypted data is not valid UTF-8 text."), 400
+    except Exception as exc:
+        return jsonify(error=str(exc)), 400
 
 @app.errorhandler(413)
 def too_large(_):
@@ -414,6 +445,32 @@ ol li{margin:6px 0}
     </div>
     <p><button class="primary" id="wfRun">Run Encryption + Decryption</button></p>
     <div class="status" id="wfStatus" role="status"></div><div id="wfOutput"></div>
+
+    <div class="panel" id="messageVault">
+      <h2>Encrypted Message Vault — Save, Download and Decrypt Later</h2>
+      <p class="small">Encrypt a message with a passphrase, save the encrypted package in this browser, or download it as a JSON file. Later, retrieve or upload the package and enter the same passphrase to decrypt it.</p>
+      <div class="row">
+        <div><label for="vaultAlg">Encryption algorithm</label><select id="vaultAlg"><option> AES-256-GCM</option><option>ChaCha20-Poly1305</option><option>DES-CBC (educational)</option></select></div>
+        <div><label for="vaultPass">Passphrase (minimum 10 characters)</label><input id="vaultPass" type="password" autocomplete="new-password" placeholder="Create a strong passphrase"></div>
+      </div>
+      <label for="vaultMessage">Message to encrypt and save</label><textarea id="vaultMessage" rows="3" maxlength="1000000" placeholder="Enter the message you want to protect..."></textarea>
+      <p><button class="primary" id="vaultEncrypt">Encrypt + Save</button></p>
+      <div class="status" id="vaultStatus" role="status"></div>
+      <div id="vaultResult"></div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:20px 0">
+      <h2>Saved messages in this browser</h2>
+      <p class="small">Saved records are stored locally in this browser using IndexedDB. They are not uploaded to a central online database. Clearing browser data or changing device/browser can remove local records, so download a backup.</p>
+      <p><button class="secondary" id="vaultRefresh">Refresh saved messages</button></p>
+      <div id="vaultList" class="scroll"></div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:20px 0">
+      <h2>Decrypt an encrypted package</h2>
+      <label for="vaultImport">Choose previously downloaded JSON package</label><input type="file" id="vaultImport" accept=".json,application/json">
+      <label for="vaultDecryptPass" style="display:block;margin-top:12px">Passphrase</label><input id="vaultDecryptPass" type="password" autocomplete="current-password" placeholder="Enter the original passphrase">
+      <p><button class="primary" id="vaultDecrypt">Decrypt selected package</button></p>
+      <div id="vaultDecryptResult"></div>
+      <p class="small">The secret encryption key is derived from your passphrase and a random salt. It is not stored in the package. Keep your passphrase safe; if you lose it, the message cannot be recovered. DES is obsolete and is included for educational comparison only.</p>
+    </div>
+
   </div>
   <div class="panel"><h2>Cryptographic algorithms and formulas</h2>
     <div class="row">
@@ -673,6 +730,105 @@ $("statsRun").addEventListener("click", async () => {
   } catch (e) { setStatus($("statsStatus"), e.message, true); }
   finally { $("statsRun").disabled = false; }
 });
+
+
+const VAULT_DB = "cryptographic-lab-vault";
+function openVaultDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(VAULT_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("messages", {keyPath:"id"});
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function vaultPut(record) {
+  const db = await openVaultDB();
+  return new Promise((resolve,reject) => {
+    const tx = db.transaction("messages","readwrite");
+    tx.objectStore("messages").put(record);
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+async function vaultGetAll() {
+  const db = await openVaultDB();
+  return new Promise((resolve,reject) => {
+    const tx = db.transaction("messages","readonly");
+    const req = tx.objectStore("messages").getAll();
+    req.onsuccess = () => { db.close(); resolve(req.result || []); };
+    req.onerror = () => { db.close(); reject(req.error); };
+  });
+}
+async function vaultDelete(id) {
+  const db = await openVaultDB();
+  return new Promise((resolve,reject) => {
+    const tx = db.transaction("messages","readwrite");
+    tx.objectStore("messages").delete(id);
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+function saveEnvelopeFile(envelope, filename) {
+  const blob = new Blob([JSON.stringify(envelope,null,2)], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href=url; a.download=filename; a.click();
+  URL.revokeObjectURL(url);
+}
+async function renderVaultList() {
+  const list = await vaultGetAll();
+  if (!list.length) { $("vaultList").innerHTML = '<p class="small">No messages saved in this browser yet.</p>'; return; }
+  $("vaultList").innerHTML = tableHTML(list.map(x => ({
+    ID:x.id, Algorithm:x.algorithm, Saved:x.savedAt, "Size (bytes)":x.messageBytes,
+    Action:'<button class="secondary" data-vault-open="'+esc(x.id)+'">Decrypt</button> <button class="secondary" data-vault-download="'+esc(x.id)+'">Download</button> <button class="secondary" data-vault-delete="'+esc(x.id)+'">Delete</button>'
+  })), ["ID","Algorithm","Saved","Size (bytes)","Action"]);
+  $("vaultList").querySelectorAll("[data-vault-open]").forEach(b => b.onclick = async () => {
+    const item=(await vaultGetAll()).find(x=>x.id===b.dataset.vaultOpen);
+    if(item){ $("vaultImport").value=""; window.selectedVaultEnvelope=item.package; $("vaultDecryptPass").focus(); setStatus($("vaultStatus"),"Saved package selected. Enter its passphrase in the decrypt section below."); }
+  });
+  $("vaultList").querySelectorAll("[data-vault-download]").forEach(b => b.onclick = async () => {
+    const item=(await vaultGetAll()).find(x=>x.id===b.dataset.vaultDownload);
+    if(item) saveEnvelopeFile(item.package,"encrypted-message-"+item.id+".json");
+  });
+  $("vaultList").querySelectorAll("[data-vault-delete]").forEach(b => b.onclick = async () => {
+    await vaultDelete(b.dataset.vaultDelete); await renderVaultList();
+  });
+}
+$("vaultEncrypt").addEventListener("click", async () => {
+  const message=$("vaultMessage").value, passphrase=$("vaultPass").value;
+  if(!message){setStatus($("vaultStatus"),"Enter a message first.",true);return;}
+  if(passphrase.length<10){setStatus($("vaultStatus"),"Passphrase must contain at least 10 characters.",true);return;}
+  $("vaultEncrypt").disabled=true; setStatus($("vaultStatus"),"Encrypting message and saving encrypted package...");
+  try{
+    const res=await fetch("/api/vault/encrypt",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({algorithm:$("vaultAlg").value.trim(),message,passphrase})});
+    const d=await res.json(); if(!res.ok) throw new Error(d.error||"Encryption failed.");
+    const id=crypto.randomUUID();
+    const record={id,algorithm:d.package.algorithm,savedAt:new Date().toLocaleString(),messageBytes:d.message_bytes,package:d.package};
+    await vaultPut(record);
+    $("vaultResult").innerHTML='<div class="banner ok">Encrypted package created and saved in this browser. The secret key is not included.</div><p><button class="secondary" id="vaultDownloadNew">Download encrypted JSON backup</button></p>';
+    $("vaultDownloadNew").onclick=()=>saveEnvelopeFile(d.package,"encrypted-message-"+id+".json");
+    setStatus($("vaultStatus"),"Saved successfully. Download a backup so you can move it to another browser or device.");
+    await renderVaultList();
+  }catch(e){setStatus($("vaultStatus"),e.message,true);}
+  finally{$("vaultEncrypt").disabled=false;}
+});
+$("vaultRefresh").addEventListener("click",()=>renderVaultList().catch(e=>setStatus($("vaultStatus"),e.message,true)));
+$("vaultDecrypt").addEventListener("click",async()=>{
+  const passphrase=$("vaultDecryptPass").value;
+  if(!passphrase){$("vaultDecryptResult").innerHTML='<div class="banner bad">Enter the passphrase.</div>';return;}
+  let envelope=window.selectedVaultEnvelope;
+  const file=$("vaultImport").files[0];
+  try{
+    if(file) envelope=JSON.parse(await file.text());
+    if(!envelope) throw new Error("Select a saved message or upload its JSON package.");
+    const res=await fetch("/api/vault/decrypt",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({package:envelope,passphrase})});
+    const d=await res.json(); if(!res.ok) throw new Error(d.error||"Decryption failed.");
+    $("vaultDecryptResult").innerHTML='<div class="banner ok">Decryption successful — authentication/format checks passed where supported.</div><h3>Recovered original message</h3><pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);padding:12px;border-radius:4px"></pre>';
+    $("vaultDecryptResult").querySelector("pre").textContent=d.message;
+  }catch(e){$("vaultDecryptResult").innerHTML='<div class="banner bad">'+esc(e.message)+'</div>';}
+});
+renderVaultList().catch(e=>setStatus($("vaultStatus"),"Local browser storage is unavailable: "+e.message,true));
 
 $("avBtn").addEventListener("click", async () => {
   setStatus($("avStatus"), "Running...");
