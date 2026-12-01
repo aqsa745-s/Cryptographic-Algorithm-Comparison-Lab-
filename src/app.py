@@ -198,6 +198,16 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 ol li{margin:6px 0}
 .metrics{display:flex;gap:24px;flex-wrap:wrap;margin:12px 0}
 .metrics div{min-width:120px}.metrics b{display:block;font-size:22px}
+.flow{max-width:850px;margin:18px auto}
+.flow-step{background:var(--paper);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:14px 16px}
+.flow-step b{display:block;font-size:16px}.flow-step p{margin:5px 0 0;color:var(--muted);font-size:14px}
+.flow-num{float:right;color:var(--accent);font-weight:600;font-size:13px}
+.flow-arrow{text-align:center;color:var(--accent);font-size:25px;line-height:1.6}
+.flow-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.flow-branch{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:13px}
+.flow-branch p{font-size:13px;color:var(--muted);margin:7px 0}
+.flow-branch small{font-size:12px;color:var(--muted)}
+@media(max-width:650px){.flow-grid{grid-template-columns:1fr}.flow{margin:12px 0}}
 @media (prefers-reduced-motion: no-preference){ button.primary{transition:opacity .15s} }
 </style>
 </head>
@@ -212,6 +222,7 @@ ol li{margin:6px 0}
   <button role="tab" aria-selected="true" data-tab="bench">Benchmark</button>
   <button role="tab" aria-selected="false" data-tab="stats">Statistical observations</button>
   <button role="tab" aria-selected="false" data-tab="params">Parameters and environment</button>
+  <button role="tab" aria-selected="false" data-tab="workflow">Backend Workflow</button>
   <button role="tab" aria-selected="false" data-tab="help">How to use</button>
 </nav>
 
@@ -272,6 +283,44 @@ ol li{margin:6px 0}
     <h2>Current computer and library versions</h2>
     <div class="scroll" id="envTable"></div>
     <p class="small">This shows the Vercel server that runs the benchmark, not your own computer. Timings can vary between runs on shared servers.</p>
+  </div>
+</section>
+
+<section class="tab" id="tab-workflow">
+  <div class="panel">
+    <h2>How the system works behind the scenes</h2>
+    <p class="small">This diagram follows the actual Flask routes and experiment functions used by this application.</p>
+    <div class="flow">
+      <div class="flow-step"><span class="flow-num">01</span><b>Browser input</b><p>Select algorithms, sample files or upload a file, and choose 3–30 trials.</p></div>
+      <div class="flow-arrow">↓</div>
+      <div class="flow-step"><span class="flow-num">02</span><b>Flask API — /api/benchmark</b><p>The server validates selections, reads the input bytes and limits the trial count.</p></div>
+      <div class="flow-arrow">↓</div>
+      <div class="flow-step"><span class="flow-num">03</span><b>Experiment controller</b><p>The benchmark function sends the same input bytes to each selected algorithm for every trial.</p></div>
+      <div class="flow-arrow">↓</div>
+      <div class="flow-grid">
+        <div class="flow-branch"><b>DES-CBC</b><p>Generate key and IV → pad → encrypt → decrypt → unpad</p><small>Unauthenticated; obsolete classroom comparison only.</small></div>
+        <div class="flow-branch"><b>AES-256-GCM</b><p>Generate key and nonce → encrypt + authentication tag → verify tag and decrypt</p><small>Authenticated encryption (AEAD).</small></div>
+        <div class="flow-branch"><b>ChaCha20-Poly1305</b><p>Generate key and nonce → encrypt + authentication tag → verify tag and decrypt</p><small>Authenticated encryption (AEAD).</small></div>
+      </div>
+      <div class="flow-arrow">↓</div>
+      <div class="flow-step"><span class="flow-num">04</span><b>Timing and correctness checks</b><p>Setup and operation times are measured separately. Recovered bytes are compared exactly with the original input.</p></div>
+      <div class="flow-arrow">↓</div>
+      <div class="flow-step"><span class="flow-num">05</span><b>Data analysis — Pandas</b><p>Raw trial records are grouped to calculate median, minimum, maximum and range for each algorithm and dataset.</p></div>
+      <div class="flow-arrow">↓</div>
+      <div class="flow-step"><span class="flow-num">06</span><b>Results returned to browser</b><p>Flask returns JSON. Chart.js displays comparison charts and the browser creates raw and summary CSV downloads.</p></div>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>Other backend experiments</h2>
+    <div class="row">
+      <div><b>/api/frequency</b><p class="small">Reads an uploaded file and calculates bit-one/zero fractions and byte-frequency counts.</p></div>
+      <div><b>/api/avalanche</b><p class="small">Flips one bit in a short message, runs the selected algorithm with fixed lab-only parameters, and counts differing ciphertext bits.</p></div>
+      <div><b>/api/info</b><p class="small">Provides algorithm settings, sample names, software environment and trial limit to the browser.</p></div>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>Important interpretation</h2>
+    <p class="small">This application measures these implementations under the current server conditions. DES-CBC is not authenticated, while AES-GCM and ChaCha20-Poly1305 are AEAD schemes, so their security properties are not identical. Timing, frequency and a single avalanche observation do not prove that an algorithm is secure.</p>
   </div>
 </section>
 
