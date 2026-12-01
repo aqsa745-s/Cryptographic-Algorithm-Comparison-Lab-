@@ -2,7 +2,7 @@
 Educational benchmarking only. DES is obsolete and must never protect real data.
 """
 from __future__ import annotations
-import os, platform, sys, time
+import os, platform, sys, time, hashlib, base64
 from importlib.metadata import version, PackageNotFoundError
 from pathlib import Path
 import pandas as pd
@@ -80,6 +80,71 @@ def encrypt_decrypt(algorithm: str, data: bytes):
     recovered = dec_cipher.decrypt_and_verify(ciphertext, tag)
     dec_op = _now() - t
     return nonce + tag + ciphertext, recovered, enc_setup/1e6, enc_op/1e6, dec_setup/1e6, dec_op/1e6, ciphertext
+
+
+def encrypt_saved_message(algorithm: str, data: bytes, passphrase: str):
+    """Create a portable encrypted envelope; the secret key is derived, never stored."""
+    if algorithm not in ALGORITHMS:
+        raise ValueError("Unsupported algorithm.")
+    if not isinstance(data, bytes) or not data:
+        raise ValueError("Message must contain data.")
+    if not isinstance(passphrase, str) or len(passphrase) < 10:
+        raise ValueError("Use a passphrase with at least 10 characters.")
+    salt = os.urandom(16)
+    iterations = 310000
+    key_length = 8 if algorithm == "DES-CBC (educational)" else 32
+    key = hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), salt, iterations, dklen=key_length)
+    if algorithm == "DES-CBC (educational)":
+        iv = os.urandom(8)
+        ciphertext = DES.new(key, DES.MODE_CBC, iv=iv).encrypt(pad(data, 8))
+        envelope = {"format": "cryptographic-lab-v1", "algorithm": algorithm,
+                    "kdf": "PBKDF2-HMAC-SHA256", "iterations": iterations,
+                    "salt": base64.b64encode(salt).decode(), "iv": base64.b64encode(iv).decode(),
+                    "tag": None, "ciphertext": base64.b64encode(ciphertext).decode()}
+    elif algorithm == "AES-256-GCM":
+        nonce = os.urandom(12)
+        ciphertext, tag = AES.new(key, AES.MODE_GCM, nonce=nonce).encrypt_and_digest(data)
+        envelope = {"format": "cryptographic-lab-v1", "algorithm": algorithm,
+                    "kdf": "PBKDF2-HMAC-SHA256", "iterations": iterations,
+                    "salt": base64.b64encode(salt).decode(), "nonce": base64.b64encode(nonce).decode(),
+                    "tag": base64.b64encode(tag).decode(), "ciphertext": base64.b64encode(ciphertext).decode()}
+    else:
+        nonce = os.urandom(12)
+        ciphertext, tag = ChaCha20_Poly1305.new(key=key, nonce=nonce).encrypt_and_digest(data)
+        envelope = {"format": "cryptographic-lab-v1", "algorithm": algorithm,
+                    "kdf": "PBKDF2-HMAC-SHA256", "iterations": iterations,
+                    "salt": base64.b64encode(salt).decode(), "nonce": base64.b64encode(nonce).decode(),
+                    "tag": base64.b64encode(tag).decode(), "ciphertext": base64.b64encode(ciphertext).decode()}
+    return envelope
+
+
+def decrypt_saved_message(envelope: dict, passphrase: str) -> bytes:
+    """Decrypt and authenticate a saved envelope using its passphrase."""
+    if not isinstance(envelope, dict) or envelope.get("format") != "cryptographic-lab-v1":
+        raise ValueError("Unsupported or invalid encrypted package.")
+    algorithm = envelope.get("algorithm")
+    if algorithm not in ALGORITHMS:
+        raise ValueError("Unsupported algorithm in package.")
+    if not isinstance(passphrase, str) or not passphrase:
+        raise ValueError("Enter the passphrase used when encrypting.")
+    iterations = envelope.get("iterations")
+    if not isinstance(iterations, int) or iterations < 100000 or iterations > 2000000:
+        raise ValueError("Invalid key-derivation settings.")
+    try:
+        salt = base64.b64decode(envelope["salt"], validate=True)
+        ciphertext = base64.b64decode(envelope["ciphertext"], validate=True)
+        key_length = 8 if algorithm == "DES-CBC (educational)" else 32
+        key = hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), salt, iterations, dklen=key_length)
+        if algorithm == "DES-CBC (educational)":
+            iv = base64.b64decode(envelope["iv"], validate=True)
+            return unpad(DES.new(key, DES.MODE_CBC, iv=iv).decrypt(ciphertext), 8)
+        nonce = base64.b64decode(envelope["nonce"], validate=True)
+        tag = base64.b64decode(envelope["tag"], validate=True)
+        if algorithm == "AES-256-GCM":
+            return AES.new(key, AES.MODE_GCM, nonce=nonce).decrypt_and_verify(ciphertext, tag)
+        return ChaCha20_Poly1305.new(key=key, nonce=nonce).decrypt_and_verify(ciphertext, tag)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("Decryption failed. Check the passphrase and package integrity.") from exc
 
 def benchmark(data: bytes, algorithms=None, trials=10, dataset_name="user_input"):
     if trials < 1:
